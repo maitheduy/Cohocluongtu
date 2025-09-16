@@ -1,0 +1,270 @@
+<!doctype html>
+<html lang="vi">
+<head>
+  <meta charset="utf-8" />
+  <meta name="viewport" content="width=device-width,initial-scale=1" />
+  <title>Phasor Âm-Dương — Phối hợp alpha & beta</title>
+  <style>
+    :root{--bg:#0f1724;--panel:#0b1220;--accent:#7dd3fc;--muted:#94a3b8;}
+    body{margin:0;font-family:Inter,system-ui,Segoe UI,Roboto,'Helvetica Neue',Arial;background:var(--bg);color:#e6eef6}
+    .wrap{display:grid;grid-template-columns:560px 1fr;gap:16px;padding:18px}
+    .panel{background:linear-gradient(180deg,rgba(255,255,255,0.02),transparent);border-radius:10px;padding:12px;box-shadow:0 6px 18px rgba(2,6,23,0.6)}
+    canvas{background:#071029;border-radius:8px;display:block}
+    h2{margin:6px 0 12px;font-size:16px}
+    label{display:block;font-size:13px;color:var(--muted);margin-top:8px}
+    .row{display:flex;gap:8px;align-items:center}
+    input[type=range]{width:100%}
+    input[type=number]{width:80px;padding:6px;border-radius:6px;border:1px solid rgba(255,255,255,0.06);background:transparent;color:#e6eef6}
+    button{padding:8px 12px;border-radius:8px;border:0;background:var(--accent);color:#012;cursor:pointer}
+    .small{font-size:12px;color:var(--muted)}
+    .stats{display:flex;gap:12px;margin-top:10px}
+    .stat{background:rgba(255,255,255,0.02);padding:10px;border-radius:8px;min-width:120px}
+    .controls{display:flex;gap:8px;flex-wrap:wrap}
+    .foot{font-size:12px;color:var(--muted);margin-top:8px}
+  </style>
+</head>
+<body>
+  <div class="wrap">
+    <div class="panel">
+      <h2>Phasor Âm–Dương (alpha & beta)</h2>
+      <canvas id="viz" width="540" height="540"></canvas>
+
+      <div style="margin-top:10px">
+        <div class="row">
+          <div style="flex:1">
+            <label>Chế độ mô hình</label>
+            <select id="mode" style="width:100%;padding:8px;border-radius:8px;background:transparent;border:1px solid rgba(255,255,255,0.04);color:#e6eef6">
+              <option value="rotate">Quay độc lập (alpha = r e^{iωt})</option>
+              <option value="coupled">Mô hình phi tuyến (coupled ODE)</option>
+            </select>
+          </div>
+          <div style="width:120px">
+            <label>dt (khoảnh khắc)</label>
+            <input id="dt" type="range" min="0.001" max="0.2" step="0.001" value="0.016" />
+            <div class="small"><span id="dtv">0.016</span> s</div>
+          </div>
+        </div>
+
+        <div class="row" style="margin-top:8px">
+          <div style="flex:1">
+            <label>Alpha: amplitude r and phase θ (r·e^{iθ})</label>
+            <div class="row"><input id="ar" type="number" step="0.01" value="0.8" />
+            <input id="ap" type="number" step="0.01" value="0.0" /></div>
+          </div>
+          <div style="flex:1">
+            <label>Beta: amplitude r and phase θ (r·e^{iθ})</label>
+            <div class="row"><input id="br" type="number" step="0.01" value="0.6" />
+            <input id="bp" type="number" step="0.01" value="1.0" /></div>
+          </div>
+        </div>
+
+        <div style="margin-top:8px" class="row">
+          <div style="flex:1">
+            <label>Angular speed ω (rotate mode) / coupling k (coupled)</label>
+            <input id="k" type="range" min="0" max="10" step="0.01" value="2.0" />
+            <div class="small">value: <span id="kv">2.0</span></div>
+          </div>
+          <div style="width:160px">
+            <label>Khởi động / Tạm dừng</label>
+            <div class="controls"><button id="start">Start</button><button id="reset">Reset</button></div>
+          </div>
+        </div>
+
+        <div class="stats">
+          <div class="stat"><div class="small">Time</div><div id="tshow">0.000</div></div>
+          <div class="stat"><div class="small">|α|² (p0)</div><div id="p0">0.64</div></div>
+          <div class="stat"><div class="small">|β|² (p1)</div><div id="p1">0.36</div></div>
+          <div class="stat"><div class="small">Interpretation</div><div id="interp">-</div></div>
+        </div>
+
+        <div class="foot">Ghi chú ngắn: <em>dt</em> được hiểu ở đây là "khoảnh khắc" (moment) — bước thời gian rời rạc cho phép ta quan sát sự xoay/biến hóa nội tại của các hệ số phức; khi dt nhỏ ta thấy tiến hóa mượt; khi dt lớn ta có cảm giác nhảy giật. Mô hình <strong>phi tuyến</strong> dùng RK4 để tích phân và mô tả nhân duyên tương tác.</div>
+      </div>
+    </div>
+
+    <div class="panel">
+      <h2>Hướng dẫn nhanh</h2>
+      <p class="small">Giao diện vẽ hai phasor (alpha màu cyan, beta màu orange) trên mặt phẳng phức. Thanh màu dưới canvas hiển thị pha tổng, xác suất |α|² và |β|²; khung <em>Interpretation</em> đưa ra ý nghĩa triết học sơ khai.</p>
+
+      <h2 style="margin-top:12px">Điểm toán học</h2>
+      <p class="small">Mô hình quay độc lập: α(t)=rₐ·e^{i(θ₀ + ωt)}, β(t)=r_b·e^{i(θ₁ + ωt)}. <br/>Mô hình coupled (phi tuyến) sơ khai dùng hệ:
+      </p>
+      <pre class="small">dα/dt = i·k·α·(1 - |β|²)
+dβ/dt = -i·k·β·(1 - |α|²)</pre>
+      <p class="small">Hệ trên mô tả: pha xoay (i) × tương tác nhân duyên phụ thuộc vào cường độ đối phương. RK4 được dùng để tích phân số.</p>
+
+      <h2 style="margin-top:12px">Giải thích triết học</h2>
+      <p class="small">- Pha θ biểu hiện "trục tĩnh/ý chí" ẩn trong mỗi cực. <br/>- Khi hai pha đồng bộ: cộng hưởng (dương). Khi ngược pha: triệt tiêu (âm). <br/>- dt là "khoảnh khắc" cho thấy tiến hóa từng bước — tương ứng với tư tưởng "tức thời" trong nhân duyên.</p>
+
+      <h2 style="margin-top:12px">Thử nghiệm</h2>
+      <p class="small">Thay giá trị ban đầu (r,θ), chọn chế độ <em>coupled</em>, thay k lớn → quan sát hệ đi vào dao động tự duy trì hoặc hỗn loạn; thay dt để xem ảnh hưởng "khoảnh khắc".</p>
+    </div>
+  </div>
+
+<script>
+// Helper: complex numbers as objects {re,im}
+function cmul(a,b){return {re:a.re*b.re - a.im*b.im, im:a.re*b.im + a.im*b.re}}
+function cadd(a,b){return {re:a.re+b.re, im:a.im+b.im}}
+function csub(a,b){return {re:a.re-b.re, im:a.im-b.re}} // not used
+function conj(a){return {re:a.re, im:-a.im}}
+function cmag2(a){return a.re*a.re + a.im*a.im}
+function cmulScalar(a,s){return {re:a.re*s, im:a.im*s}}
+function cexp_i(theta){return {re:Math.cos(theta), im:Math.sin(theta)}}
+
+const canvas=document.getElementById('viz');const ctx=canvas.getContext('2d');
+let w=canvas.width,h=canvas.height, cx=w/2, cy=h/2, R=200;
+
+// UI
+const modeSel=document.getElementById('mode');
+const dtRange=document.getElementById('dt'); const dtv=document.getElementById('dtv');
+const arIn=document.getElementById('ar'); const apIn=document.getElementById('ap');
+const brIn=document.getElementById('br'); const bpIn=document.getElementById('bp');
+const kRange=document.getElementById('k'); const kv=document.getElementById('kv');
+const startBtn=document.getElementById('start'); const resetBtn=document.getElementById('reset');
+const tshow=document.getElementById('tshow'); const p0el=document.getElementById('p0'); const p1el=document.getElementById('p1'); const interpel=document.getElementById('interp');
+
+dtv.textContent = dtRange.value; kv.textContent = kRange.value;
+
+dtRange.oninput = ()=>{dtv.textContent = dtRange.value}
+kRange.oninput = ()=>{kv.textContent = kRange.value}
+
+let running=false, time=0;
+
+// state: complex alpha, beta
+function initState(){
+  const ar=parseFloat(arIn.value), ap=parseFloat(apIn.value);
+  const br=parseFloat(brIn.value), bp=parseFloat(bpIn.value);
+  const a=cmulScalar(cexp_i(ap), ar);
+  const b=cmulScalar(cexp_i(bp), br);
+  return {a,b};
+}
+let state = initState();
+
+startBtn.onclick = ()=>{running = !running; startBtn.textContent = running? 'Pause':'Start';}
+resetBtn.onclick = ()=>{state = initState(); time=0; updateDisplays();}
+
+function draw(){
+  ctx.clearRect(0,0,w,h);
+  // background grid
+  ctx.fillStyle='#021025'; ctx.fillRect(0,0,w,h);
+  // unit circle
+  ctx.save(); ctx.translate(cx,cy);
+  ctx.strokeStyle='rgba(255,255,255,0.06)'; ctx.lineWidth=1; ctx.beginPath(); ctx.arc(0,0,R,0,Math.PI*2); ctx.stroke();
+  // axes
+  ctx.strokeStyle='rgba(255,255,255,0.04)'; ctx.beginPath(); ctx.moveTo(-R-20,0); ctx.lineTo(R+20,0); ctx.moveTo(0,-R-20); ctx.lineTo(0,R+20); ctx.stroke();
+
+  // phasors
+  const a = state.a; const b= state.b;
+  function drawVector(c, color, name){
+    const x = c.re * R; const y = -c.im * R;
+    ctx.beginPath(); ctx.moveTo(0,0); ctx.lineTo(x,y); ctx.strokeStyle=color; ctx.lineWidth=4; ctx.stroke();
+    // tip circle
+    ctx.fillStyle=color; ctx.beginPath(); ctx.arc(x,y,6,0,Math.PI*2); ctx.fill();
+    // label
+    ctx.fillStyle='rgba(255,255,255,0.8)'; ctx.font='12px monospace'; ctx.fillText(name, x+8, y-8);
+  }
+  drawVector(a,'#7dd3fc','α');
+  drawVector(b,'#fb923c','β');
+
+  // resultant probabilities as arcs
+  const p0 = cmag2(a); const p1 = cmag2(b); const tot = p0 + p1;
+  // show small donut representing p0/p1
+  const rOut = R+34, rIn = R+18; let angleStart=-Math.PI/2;
+  const frac = p0/(tot||1);
+  ctx.lineWidth=8; ctx.beginPath(); ctx.strokeStyle='rgba(125,211,252,0.9)'; ctx.arc(0,0,rOut, angleStart, angleStart + Math.PI*2*frac); ctx.stroke();
+  ctx.beginPath(); ctx.strokeStyle='rgba(251,146,60,0.9)'; ctx.arc(0,0,rOut, angleStart + Math.PI*2*frac, angleStart + Math.PI*2); ctx.stroke();
+
+  // center text
+  ctx.fillStyle='rgba(255,255,255,0.92)'; ctx.font='14px Inter,monospace'; ctx.fillText('Âm (0) ⇄ Dương (1)', -60, -R-50);
+  ctx.restore();
+}
+
+function updateDisplays(){
+  tshow.textContent = time.toFixed(3);
+  p0el.textContent = cmag2(state.a).toFixed(4);
+  p1el.textContent = cmag2(state.b).toFixed(4);
+  // interpretation short
+  const aPhase = Math.atan2(state.a.im, state.a.re);
+  const bPhase = Math.atan2(state.b.im, state.b.re);
+  let interp = '';
+  if(Math.abs(aPhase - bPhase) < 0.3) interp='pha gần nhau → cộng hưởng (hợp)';
+  else if(Math.abs(Math.abs(aPhase - bPhase) - Math.PI) < 0.3) interp='ngược pha → triệt tiêu/ẩn';
+  else interp='pha khác → tương tác phức tạp (nhân duyên)';
+  interpel.textContent = interp;
+}
+
+// ODE RHS for coupled model
+function rhs(s){
+  const k = parseFloat(kRange.value);
+  // dα/dt = i k α (1 - |β|^2)
+  const one_minus_b2 = 1 - cmag2(s.b);
+  const termA = cmulScalar(s.a, k * one_minus_b2);
+  // multiply by i : equivalent to rotation by +90deg => (re,im) -> (-im,re)
+  const dadt = {re:-termA.im, im:termA.re};
+  // dβ/dt = -i k β (1 - |α|^2)
+  const one_minus_a2 = 1 - cmag2(s.a);
+  const termB = cmulScalar(s.b, k * one_minus_a2);
+  const dbdt = {re: termB.im * -1, im: -termB.re * -1};
+  // simplify: -i * termB = (im, -re) times -1? better compute directly
+  // compute -i * termB = {re: termB.im * -1, im: termB.re}
+  const dbdt2 = {re: -termB.im, im: termB.re};
+  return {a:dadt, b:dbdt2};
+}
+
+// RK4 integrator for complex system
+function rk4Step(s, dt){
+  function addState(s1, k1, factor){
+    return {a: cadd(s1.a, cmulScalar(k1.a, factor)), b: cadd(s1.b, cmulScalar(k1.b, factor))};
+  }
+  const k1 = rhs(s);
+  const s2 = addState(s, k1, dt/2);
+  const k2 = rhs(s2);
+  const s3 = addState(s, k2, dt/2);
+  const k3 = rhs(s3);
+  const s4 = addState(s, k3, dt);
+  const k4 = rhs(s4);
+  const aNew = cadd(s.a, cmulScalar(cadd(cadd(k1.a, cmulScalar(cadd(k2.a,k3.a),2)),k4.a), dt/6));
+  const bNew = cadd(s.b, cmulScalar(cadd(cadd(k1.b, cmulScalar(cadd(k2.b,k3.b),2)),k4.b), dt/6));
+  return {a:aNew, b:bNew};
+}
+
+// simpler independent rotation update
+function rotateStep(s, dt){
+  const omega = parseFloat(kRange.value);
+  const rot = cexp_i(omega * dt);
+  return {a: cmul(s.a, rot), b: cmul(s.b, rot)};
+}
+
+function step(dt){
+  const mode=modeSel.value;
+  if(mode==='rotate') state = rotateStep(state, dt);
+  else state = rk4Step(state, dt);
+  time += dt;
+}
+
+let last = null;
+function loop(ts){
+  if(!last) last=ts; const elapsed=(ts-last)/1000; last=ts;
+  const dt_ui = parseFloat(dtRange.value);
+  if(running){
+    // to keep deterministic small steps, we advance in fixed dt steps covering elapsed
+    let togo = elapsed;
+    while(togo > 0){
+      const stepDt = Math.min(dt_ui, togo);
+      step(stepDt);
+      togo -= stepDt;
+    }
+    updateDisplays();
+  }
+  draw();
+  requestAnimationFrame(loop);
+}
+
+updateDisplays(); requestAnimationFrame(loop);
+
+// handle resize
+window.addEventListener('resize', ()=>{
+  // keep canvas fixed for simplicity
+});
+</script>
+</body>
+</html>
